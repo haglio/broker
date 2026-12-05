@@ -28,7 +28,7 @@ from shared_ui.preview import Preview, preview_of, taskbar_identity, window_titl
 from shared_ui.preview_icon import app_icon
 from shared_ui.preview_taskbar import preview_on_the_taskbar
 
-from . import branch_session, idle_warning, peer_watch
+from . import branch_session, how_it_ended, idle_warning, peer_watch
 from .config import PROJECT_DIR, load_config
 from .process_names import APP_NAME, BROKER_ROLE, NAMER, TRAY_ROLE, end_the_processes_running
 from .single_instance import MUTEX_BROKER, MUTEX_TRAY
@@ -249,8 +249,8 @@ def _remind_in_a_process_of_its_own(config, closed: str) -> None:
 
     def _show() -> None:
         ended = idle_warning.show_until_closed(config, closed=closed)
-        logger.log(logging.INFO if ended.returncode == 0 else logging.WARNING,
-                   "Turn-off reminder ended: exit code %#x", ended.returncode)
+        logger.log(how_it_ended.level(ended.returncode),
+                   "Turn-off reminder ended: %s", how_it_ended.said(ended.returncode))
 
     start_daemon_thread(target=_show, name="turn-off-reminder")
 
@@ -302,8 +302,8 @@ class LaunchedBrokers:
         if asked:
             self._logger.info("Broker (pid %d) ended as the tray asked", broker.pid)
         else:
-            self._logger.log(logging.INFO if code == 0 else logging.WARNING,
-                             "Broker (pid %d) ended: exit code %#x", broker.pid, code)
+            self._logger.log(how_it_ended.level(code),
+                             "Broker (pid %d) ended: %s", broker.pid, how_it_ended.said(code))
 
 
 def _guarded_tick(tray_app: BrokerTrayApp, logger) -> None:

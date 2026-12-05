@@ -17,7 +17,7 @@ from app_support.ports import AUDIO_COMPANION, OSR2_SLOT
 from app_support.threading_utils import start_daemon_thread
 from app_support.win32 import mutex_name, put_this_process_at, try_acquire_mutex
 
-from . import idle_warning
+from . import how_it_ended, idle_warning
 from .activity import ActivityStamp
 from .config import PROJECT_DIR, load_config
 from .monitor import MonitorReading, MonitorState, load_idle_state, read_timestamp, run_monitor_poll
@@ -187,9 +187,9 @@ def _start_monitor(config, auto_mode, logger: logging.Logger) -> None:
         def _show_and_acknowledge():
             ended = idle_warning.show_until_closed(config)
             said = ended.stderr.strip()
-            logger.log(logging.INFO if ended.returncode == 0 else logging.WARNING,
-                       "Idle warning ended: exit code %#x%s",
-                       ended.returncode, f"\n{said}" if said else "")
+            logger.log(how_it_ended.level(ended.returncode),
+                       "Idle warning ended: %s%s",
+                       how_it_ended.said(ended.returncode), f"\n{said}" if said else "")
             state.acknowledge()
 
         threading.Thread(target=_show_and_acknowledge, daemon=True).start()

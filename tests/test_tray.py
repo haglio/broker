@@ -765,6 +765,28 @@ def test_a_broker_the_tray_ended_itself_is_no_warning(cfg_path, caplog):
     assert "4321" in ended.getMessage()
 
 
+class _ABrokerWindowsEnds:
+    pid = 4321
+
+    def wait(self) -> int:
+        return 0x40010004
+
+
+def test_a_broker_windows_ended_as_it_signed_out_or_shut_down_is_no_warning(cfg_path, caplog):
+    brokers = tray_module.LaunchedBrokers(
+        load_config(cfg_path), logging.getLogger("test.tray"), popen=_launched(_ABrokerWindowsEnds()))
+
+    with (
+        patch.object(tray_module, "start_daemon_thread", side_effect=lambda target, args, name: target(*args)),
+        caplog.at_level(logging.INFO, logger="test.tray"),
+    ):
+        brokers.launch(["broker"])
+
+    [ended] = [record for record in caplog.records if "ended" in record.getMessage()]
+    assert ended.levelno == logging.INFO
+    assert "Windows ended it" in ended.getMessage()
+
+
 def test_a_tray_started_over_a_broker_it_did_not_launch_can_still_stop_it_a_restarted_tray_holds_no_handle_for_the_one_it_inherited(cfg_path):
     ended = []
     brokers = tray_module.LaunchedBrokers(
