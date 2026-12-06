@@ -45,12 +45,13 @@ class TestWaitingForTheOsr2:
             found = osr2_port.wait_for_the_osr2(threading.Event(), logger, not_found=_stamp(tmp_path), poll_seconds=0.0)
 
         assert found == "COM5"
-        warnings = [r for r in handler.records if r.levelno == logging.WARNING]
-        assert len(warnings) == 1, "the outage is announced once, not once per poll"
-        assert "plugged in" in warnings[0].getMessage()
+        assert [r.getMessage() for r in handler.records if r.levelno >= logging.WARNING] == [], (
+            "an OSR2 he has unplugged is how he left it, not a fault")
         assert [r.getMessage() for r in handler.records if r.levelno == logging.INFO] == [
-            "The OSR2 is plugged in on COM5"
-        ]
+            "The OSR2 is not plugged in: no USB serial adapter of its kind is enumerated. "
+            "Waiting for it",
+            "The OSR2 is plugged in on COM5",
+        ], "the outage is announced once, not once per poll"
 
     def test_a_plugged_in_osr2_is_not_waited_on_at_all(self, recorded_logger, tmp_path):
         logger, _handler = recorded_logger

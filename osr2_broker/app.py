@@ -22,7 +22,7 @@ from .activity import ActivityStamp
 from .config import PROJECT_DIR, load_config
 from .monitor import MonitorReading, MonitorState, load_idle_state, read_timestamp, run_monitor_poll
 from .not_answering import NotAnsweringWatch
-from .osr2_port import wait_for_the_osr2
+from .osr2_port import still_plugged_in, wait_for_the_osr2
 from .ports import ensure_mfp_serial_port, resolve_virtual_port
 from .power_on import PowerOnWatch
 from .protocol import BrokerAutoController
@@ -153,8 +153,8 @@ def main(argv: list[str] | None = None) -> int:
             should_retry = session.run(udp_sock, osr2_port)
             if not should_retry or stop_event.is_set():
                 break
-            logger.warning("Retrying serial session in %.2fs", SERIAL_RETRY_DELAY_SECONDS)
             time.sleep(SERIAL_RETRY_DELAY_SECONDS)
+            _say_why_the_session_ended(session.ended_by, osr2_port, logger)
     except KeyboardInterrupt:
         logger.info("Broker interrupted")
     finally:
@@ -164,6 +164,17 @@ def main(argv: list[str] | None = None) -> int:
         udp_sock.close()
 
     return 0
+
+
+def _say_why_the_session_ended(error: BaseException | None, osr2_port: str,
+                               logger: logging.Logger) -> None:
+    if error is None:
+        return
+    if still_plugged_in(osr2_port):
+        logger.warning("The serial session on %s failed while the OSR2 stayed plugged in; "
+                       "opening it again", osr2_port, exc_info=error)
+    else:
+        logger.info("The OSR2 was unplugged from %s", osr2_port)
 
 
 MONITOR_POLL_INTERVAL_MS = 10_000

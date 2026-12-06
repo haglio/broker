@@ -23,6 +23,7 @@ from .tcode_window import TCodeWriteWindow
 @dataclass
 class SessionRetryState:
     value: bool = False
+    error: BaseException | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,7 @@ class BrokerSerialSession:
         self._holds = HoldScheduler(monotonic=monotonic, logger=logger)
         self._tcode_window = TCodeWriteWindow(monotonic=monotonic)
         self._failure: tuple[str, str] | None = None
+        self.ended_by: BaseException | None = None
         self._failure_count = 0
         self._tcode_listener = UdpTCodeListener(
             port=senders.tcode_udp_port,
@@ -189,6 +191,7 @@ class BrokerSerialSession:
         finally:
             self.connected_event.clear()
 
+        self.ended_by = retry_state.error
         return peer_disconnected or retry_state.value
 
     def _report_failure(self, exc: BaseException) -> None:
@@ -223,6 +226,15 @@ class BrokerSerialSession:
                 self._question.switched_on()
             self._holds.schedule_without_muting(PARK, "OSR2 powered on: park scheduled")
 
+    def _end_the_session(self, exc: BaseException, what: str, session_stop,
+                         retry_state: SessionRetryState) -> None:
+        retry_state.value = self.is_retryable_error(exc)
+        if retry_state.value:
+            retry_state.error = exc
+        else:
+            self.logger.exception(what)
+        session_stop.set()
+
     def forward_real_to_virtual(self, real, virt, udp_sock, session_stop, retry_state: SessionRetryState) -> None:
         buf = bytearray()
         while not self.stop_event.is_set() and not session_stop.is_set():
@@ -245,9 +257,7 @@ class BrokerSerialSession:
                         if self._question is not None:
                             self._question.heard(line)
             except Exception as exc:
-                self.logger.exception("REAL->VIRT error")
-                retry_state.value = self.is_retryable_error(exc)
-                session_stop.set()
+                self._end_the_session(exc, "REAL->VIRT error", session_stop, retry_state)
                 return
 
     def forward_virtual_to_real(self, virt, real, session_stop, retry_state: SessionRetryState,
@@ -269,9 +279,7 @@ class BrokerSerialSession:
                         self._tx_activity.mark()
                         self._motion.happened(MFP)
             except Exception as exc:
-                self.logger.exception("VIRT->REAL error")
-                retry_state.value = self.is_retryable_error(exc)
-                session_stop.set()
+                self._end_the_session(exc, "VIRT->REAL error", session_stop, retry_state)
                 return
 
     def tcode_writer(self, real, serial_write_lock, session_stop,
@@ -284,9 +292,8 @@ class BrokerSerialSession:
                 with serial_write_lock:
                     real.write(f"{line}\n".encode("ascii"))
             except Exception as exc:
-                self.logger.exception("%s could not be written to the OSR2", source)
-                retry_state.value = self.is_retryable_error(exc)
-                session_stop.set()
+                self._end_the_session(exc, f"{source} could not be written to the OSR2",
+                                      session_stop, retry_state)
                 return
             self._tx_activity.mark()
             self._motion.happened(source)
