@@ -18,6 +18,10 @@ def osr2_adapters() -> list[str]:
     return [port.device for port in iter_serial_ports() if (port.vid, port.pid) == OSR2_ADAPTER]
 
 
+def still_plugged_in(port: str) -> bool:
+    return port in osr2_adapters()
+
+
 def wait_for_the_osr2(
     stop_event: threading.Event,
     logger: logging.Logger,
@@ -53,5 +57,5 @@ def _say_why_there_is_no_osr2(adapters: list[str], logger: logging.Logger) -> No
                        "nothing says which is the OSR2. Waiting until only one is",
                        len(adapters), ", ".join(adapters))
     else:
-        logger.warning("The OSR2 is not plugged in: no USB serial adapter of its kind "
-                       "is enumerated. Waiting for it")
+        logger.info("The OSR2 is not plugged in: no USB serial adapter of its kind "
+                    "is enumerated. Waiting for it")

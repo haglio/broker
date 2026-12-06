@@ -319,6 +319,76 @@ class TestMainReconnect:
         assert [port for port in open_ports if port != "COM15"] == ["COM4", "COM5"]
 
 
+def _fake_serial_whose_osr2_read_fails_once(open_ports: list[str], error: Exception,
+                                            read_failed: threading.Event):
+    class FakeSerial:
+        def __init__(self, port, _baud, timeout=0.02):
+            open_ports.append(port)
+            self.port = port
+            self.in_waiting = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def read(self, _size):
+            if self.port == "COM4" and open_ports.count("COM4") == 1:
+                read_failed.set()
+                raise error
+            return b""
+
+        def write(self, _data):
+            return None
+
+    return FakeSerial
+
+
+def _run_until_the_osr2_is_reopened(broker_app_module, cfg_path, *, adapters):
+    open_ports: list[str] = []
+    error = broker_app_module.serial.SerialException("GetOverlappedResult failed")
+    read_failed = threading.Event()
+
+    def fake_sleep(_seconds):
+        read_failed.wait()
+        if open_ports.count("COM4") >= 2:
+            raise KeyboardInterrupt
+
+    with _main_running(broker_app_module,
+                       fake_serial=_fake_serial_whose_osr2_read_fails_once(open_ports, error,
+                                                                           read_failed),
+                       sleep=fake_sleep, osr2_adapters=adapters):
+        broker_app_module.main(["--config", str(cfg_path)])
+    assert open_ports.count("COM4") == 2
+
+
+class TestMainExplainsASessionTheOsr2Ended:
+    def test_an_osr2_pulled_out_mid_session_is_news_not_a_fault(self, broker_app_module, cfg_path,
+                                                                 caplog):
+        caplog.set_level(logging.INFO, logger="test.broker")
+        sockets = iter([["COM4"], [], []])
+
+        _run_until_the_osr2_is_reopened(broker_app_module, cfg_path,
+                                        adapters=lambda: next(sockets, ["COM4"]))
+
+        assert "The OSR2 was unplugged from COM4" in caplog.messages
+        assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+    def test_a_session_that_fails_while_the_osr2_stays_plugged_in_is_a_warning_naming_the_error(
+        self, broker_app_module, cfg_path, caplog,
+    ):
+        caplog.set_level(logging.INFO, logger="test.broker")
+
+        _run_until_the_osr2_is_reopened(broker_app_module, cfg_path, adapters=lambda: ["COM4"])
+
+        warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert [r.getMessage() for r in warnings] == [
+            "The serial session on COM4 failed while the OSR2 stayed plugged in; opening it again"
+        ]
+        assert warnings[0].exc_info is not None
+
+
 class TestMainSurvivesMfpConfigTrouble:
     def test_starts_brokering_when_mfp_config_cannot_be_written_it_sits_under_program_files_and_mfp_may_hold_it_open(self, broker_app_module, cfg_path):
         open_ports: list[str] = []

@@ -505,6 +505,29 @@ def test_a_retryable_read_error_asks_the_caller_for_another_session():
     assert session_stop.is_set()
 
 
+def test_a_retryable_read_error_is_left_to_the_caller_to_explain_since_only_it_can_tell_an_unplugged_osr2_from_a_fault(
+    recorded_logger,
+):
+    logger, handler = recorded_logger
+    session, _auto_mode, _logger = _build_session(is_retryable_error=lambda _exc: True, logger=logger)
+    retry_state = SessionRetryState()
+    pulled_out = OSError("the port went away")
+
+    class FakeReal:
+        in_waiting = 1
+
+        def read(self, _size):
+            raise pulled_out
+
+    class FakeVirt:
+        def write(self, _data): pass
+
+    session.forward_real_to_virtual(FakeReal(), FakeVirt(), object(), threading.Event(), retry_state)
+
+    assert retry_state.error is pulled_out
+    assert handler.records == []
+
+
 def test_an_unretryable_read_error_ends_the_session_for_good():
     session, _auto_mode, _logger = _build_session(is_retryable_error=lambda _exc: False)
     session_stop = threading.Event()
