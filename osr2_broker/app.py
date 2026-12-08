@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _mutex_handle = try_acquire_mutex(mutex_name(MUTEX_BROKER, config.config_path))
     if _mutex_handle is None:
-        logger.warning("Another broker instance is already running; exiting")
+        logger.info("Another broker instance is already running; exiting")
         return 0
     publish_whole(config.broker_checkout_file, str(PROJECT_DIR))
     if put_this_process_at(subprocess.ABOVE_NORMAL_PRIORITY_CLASS) is None:

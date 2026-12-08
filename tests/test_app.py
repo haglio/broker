@@ -419,17 +419,19 @@ class TestMainConfiguredWithoutMfp:
 
 
 class TestBrokerSingleInstance:
-    def test_exits_when_already_running(self, broker_app_module, cfg_path):
+    def test_a_second_launch_exits_quietly(self, broker_app_module, cfg_path, caplog):
         logger = logging.getLogger("test.broker")
         mock_socket_mod = MagicMock()
         with patch.object(broker_app_module, "configure_logging", return_value=logger), \
              patch.object(broker_app_module, "install_exception_logging"), \
              patch.object(broker_app_module, "try_acquire_mutex", return_value=None), \
-             patch.object(broker_app_module, "socket", mock_socket_mod):
+             patch.object(broker_app_module, "socket", mock_socket_mod), \
+             caplog.at_level(logging.DEBUG, logger="test.broker"):
             result = broker_app_module.main(["--config", str(cfg_path)])
 
         assert result == 0
         mock_socket_mod.socket.assert_not_called()
+        assert [r.levelno for r in caplog.records if "already running" in r.getMessage()] == [logging.INFO]
 
 
 class TestMainSaysWhatKeepsTheOsr2Unheard:
