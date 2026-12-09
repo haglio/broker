@@ -9,16 +9,7 @@ from unittest.mock import MagicMock
 from osr2_broker.motion_log import UDP
 from osr2_broker.session import BrokerSerialSession, SessionRetryState
 from osr2_broker.tcode_udp import UdpTCodeListener, lets_through_unless_held
-
-_SOCKET_HELD_BEFORE_A_PATCH_TAKES_THE_SAME_OBJECT = socket.socket
-
-
-def _free_port() -> int:
-    probe = _SOCKET_HELD_BEFORE_A_PATCH_TAKES_THE_SAME_OBJECT(socket.AF_INET, socket.SOCK_DGRAM)
-    probe.bind(("127.0.0.1", 0))
-    port = probe.getsockname()[1]
-    probe.close()
-    return port
+from tests.free_port import _SOCKET_HELD_BEFORE_A_PATCH_TAKES_THE_SAME_OBJECT, free_udp_port
 
 
 def _nobody() -> None:
@@ -69,7 +60,7 @@ def _reoffer_until_the_listener_takes_it_a_timed_send_could_beat_the_bind(
 
 
 def _listen_for(payload: bytes, *, enough: int = 1, **listener) -> list[tuple[str, str]]:
-    port = _free_port()
+    port = free_udp_port()
     listener = _build_listener(port, **listener)
     session_stop = threading.Event()
     written = _WrittenAndThenStopsTheSessionSoNoReofferIsReadTwice(session_stop, enough=enough)
@@ -142,7 +133,7 @@ def test_the_listener_binds_loopback_only_anyone_on_the_network_could_drive_the_
         "osr2_broker.tcode_udp.socket.socket",
         lambda *_a, **_kw: _RecordingSocket(record),
     )
-    port = _free_port()
+    port = free_udp_port()
     listener = _build_listener(port)
     session_stop = threading.Event()
     session_stop.set()
@@ -155,7 +146,7 @@ def test_the_listener_binds_loopback_only_anyone_on_the_network_could_drive_the_
 
 
 def test_a_quiet_listener_notices_the_session_ending_inside_the_join_or_the_next_session_cannot_bind_the_port():
-    port = _free_port()
+    port = free_udp_port()
     listener = _build_listener(port)
     session_stop = threading.Event()
 
@@ -174,7 +165,7 @@ def test_a_listener_that_cannot_bind_ends_the_session_and_asks_for_another_the_l
         "osr2_broker.tcode_udp.socket.socket",
         lambda *_a, **_kw: _RecordingSocket(record, bind_error=OSError("address in use")),
     )
-    listener = _build_listener(_free_port())
+    listener = _build_listener(free_udp_port())
     listener._is_retryable_error = lambda _exc: True
     session_stop = threading.Event()
     retry_state = SessionRetryState()
