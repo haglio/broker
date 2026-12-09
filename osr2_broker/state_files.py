@@ -3,11 +3,14 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 
-from app_support import broker_heartbeat
+from app_support import broker_heartbeat, broker_state
+from app_support.broker_state import BrokerState
 from app_support.file_channel import publish_stamp, publish_whole
+from app_support.osr2_device import Osr2Mode, Osr2Trouble
 
 
 class BrokerMode(StrEnum):
@@ -43,4 +46,18 @@ def heartbeat_loop(
                 logger.error("Broker heartbeat %s has not landed for %.1fs, so the apps reading it count the broker "
                              "as stopped", path, clock() - last_landed)
                 said_stopped = True
+        sleep(0.5)
+
+
+def state_loop(
+    path: Path, stop_event: threading.Event, *, connected: threading.Event, pid: int,
+    reading: Callable[[], tuple[Osr2Mode, Osr2Trouble | None]], sleep=time.sleep, publish=broker_state.publish,
+) -> None:
+    last = None
+    while not stop_event.is_set():
+        mode, trouble = reading()
+        now = BrokerState(pid=pid, mode=mode, trouble=trouble, connected=connected.is_set())
+        if now != last:
+            publish(path, now)
+            last = now
         sleep(0.5)

@@ -41,6 +41,10 @@ class BrokerConfig:
         return self.state_dir / state_files.BROKER_HEARTBEAT
 
     @property
+    def broker_state_file(self) -> Path:
+        return self.state_dir / state_files.BROKER_STATE
+
+    @property
     def osr2_serial_rx_file(self) -> Path:
         return self.state_dir / state_files.OSR2_SERIAL_RX
 
