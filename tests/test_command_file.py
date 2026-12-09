@@ -4,7 +4,7 @@ import threading
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from app_support.file_channel import consume_command_file
+from app_support.file_channel import CommandInbox, append_command, consume_command_file
 
 from tests.sessions import make_session
 
@@ -41,10 +41,9 @@ def test_a_park_written_to_the_file_schedules_the_hold_exactly_once_a_tick_after
     auto_mode.consume_deactivation.return_value = False
     logger = MagicMock()
     session = make_session(
-        broker_cmd_file=cmd,
         auto_mode=auto_mode,
         logger=logger,
-        consume_command=consume_command_file,
+        take_commands=lambda: consume_command_file(cmd),
         monotonic=lambda: clock[0],
     )
     real_port = MagicMock()
@@ -66,10 +65,9 @@ def test_two_verbs_queued_between_ticks_are_both_acted_on_in_order_a_reader_of_t
     auto_mode.consume_deactivation.return_value = False
     logger = MagicMock()
     session = make_session(
-        broker_cmd_file=cmd,
         auto_mode=auto_mode,
         logger=logger,
-        consume_command=consume_command_file,
+        take_commands=lambda: consume_command_file(cmd),
         monotonic=lambda: 10.0,
     )
 
@@ -78,3 +76,26 @@ def test_two_verbs_queued_between_ticks_are_both_acted_on_in_order_a_reader_of_t
 
     said = [c.args[0] for c in logger.info.call_args_list]
     assert said.index("OmniPause: park scheduled") < said.index("OmniPause: broker resumed")
+
+
+def test_a_park_sent_to_the_brokers_inbox_after_it_opened_is_acted_on_once_its_bell_rings(tmp_path: Path):
+    cmd = tmp_path / "broker_cmd.txt"
+    rung = threading.Event()
+    inbox = CommandInbox(cmd, on_news=rung.set)
+    auto_mode = MagicMock()
+    auto_mode.is_active = False
+    auto_mode.consume_deactivation.return_value = False
+    logger = MagicMock()
+    session = make_session(auto_mode=auto_mode, logger=logger, take_commands=inbox.take,
+                           monotonic=lambda: 10.0)
+    try:
+        session.tick(object(), real_port=MagicMock(), serial_write_lock=threading.Lock())
+        append_command(cmd, "park")
+        rung.wait()
+
+        session.tick(object(), real_port=MagicMock(), serial_write_lock=threading.Lock())
+
+        said = [c.args[0] for c in logger.info.call_args_list]
+        assert said.count("OmniPause: park scheduled") == 1
+    finally:
+        inbox.close()

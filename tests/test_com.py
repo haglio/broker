@@ -146,7 +146,6 @@ def _build_stack(tmp_path: Path):
 
     session = make_session(
         serial_factory=serial_factory,
-        broker_cmd_file=broker_cmd_file,
         device_on=lambda: osr2_device.switched_on(tmp_path / "state"),
         stop_event=stop_event,
         broker_paused=broker_paused,

@@ -4,7 +4,6 @@ import contextlib
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from types import MappingProxyType
 
 from app_support import osr2_hold
@@ -36,8 +35,7 @@ class SerialLink:
 
 @dataclass(frozen=True)
 class SessionControls:
-    broker_cmd_file: Path
-    consume_command: Callable
+    take_commands: Callable[[], list[str]]
     stop_event: threading.Event
     broker_paused: threading.Event
     connected_event: threading.Event
@@ -85,8 +83,7 @@ class BrokerSerialSession:
         self.virtual_port = link.virtual_port
         self.baud = link.baud
         self.is_retryable_error = link.is_retryable_error
-        self.broker_cmd_file = controls.broker_cmd_file
-        self.consume_command = controls.consume_command
+        self.take_commands = controls.take_commands
         self.stop_event = controls.stop_event
         self.broker_paused = controls.broker_paused
         self.connected_event = controls.connected_event
@@ -303,7 +300,7 @@ class BrokerSerialSession:
         auto_mode_was_on_before_the_stamps_were_written = self.auto_mode.is_active
         self._rx_activity.publish_what_was_marked()
         self._tx_activity.publish_what_was_marked()
-        for cmd in self.consume_command(self.broker_cmd_file):
+        for cmd in self.take_commands():
             self.handle_broker_command(cmd, udp_sock)
         if auto_mode_was_on_before_the_stamps_were_written:
             self.end_auto_mode_once_switched_off(udp_sock)
