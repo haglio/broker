@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import socket
 import subprocess
 import threading
@@ -36,7 +37,7 @@ from .session import (
     SessionRuntime,
 )
 from .single_instance import MUTEX_BROKER
-from .state_files import heartbeat_loop, write_mode
+from .state_files import heartbeat_loop, state_loop, write_mode
 from .win32 import ShutdownGuard
 
 SERIAL_RETRY_DELAY_SECONDS = 1.0
@@ -138,6 +139,13 @@ def main(argv: list[str] | None = None) -> int:
         kwargs={"connected": connected},
         name="broker-heartbeat",
     )
+    state_thread = start_daemon_thread(
+        target=state_loop,
+        args=(config.broker_state_file, stop_event),
+        kwargs={"connected": connected, "pid": os.getpid(),
+                "reading": lambda: (osr2_device.mode(config.state_dir), osr2_device.trouble(config.state_dir))},
+        name="broker-state",
+    )
 
     _start_monitor(config, auto_mode, logger)
 
@@ -161,6 +169,7 @@ def main(argv: list[str] | None = None) -> int:
         stop_event.set()
         slot.close()
         heartbeat_thread.join(timeout=1.0)
+        state_thread.join(timeout=1.0)
         udp_sock.close()
 
     return 0

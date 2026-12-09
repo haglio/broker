@@ -6,10 +6,12 @@ import threading
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from app_support.broker_state import BrokerState
 from app_support.file_channel import publish_whole
+from app_support.osr2_device import Osr2Mode, Osr2Trouble
 from app_support.testing import file_channel_clock_at
 
-from osr2_broker.state_files import heartbeat_loop, write_mode
+from osr2_broker.state_files import heartbeat_loop, state_loop, write_mode
 
 LOGGER = logging.getLogger("test.broker")
 
@@ -137,3 +139,29 @@ class TestAHeartbeatThatDoesNotLand:
                        sleep=lambda seconds: stop.set(), publish=publish)
 
         assert 0.3 <= asked["attempts"] * asked["delay_s"] < 0.5
+
+
+class TestStateLoop:
+    def test_the_broker_says_what_it_is_doing_once_each_time_it_changes(self, tmp_path: Path):
+        said = []
+        stop = threading.Event()
+        connected = threading.Event()
+        readings = iter([(Osr2Mode.OFF, Osr2Trouble.NOT_FOUND), (Osr2Mode.OFF, Osr2Trouble.NOT_FOUND),
+                         (Osr2Mode.CONTROLLED, None), (Osr2Mode.CONTROLLED, None)])
+
+        def reading():
+            try:
+                return next(readings)
+            except StopIteration:
+                stop.set()
+                return Osr2Mode.CONTROLLED, None
+
+        def next_pass(seconds):
+            connected.set()
+
+        state_loop(tmp_path / "broker_state.json", stop, connected=connected, pid=42, reading=reading,
+                   sleep=next_pass, publish=lambda path, state: said.append(state))
+
+        assert said == [BrokerState(pid=42, mode=Osr2Mode.OFF, trouble=Osr2Trouble.NOT_FOUND, connected=False),
+                        BrokerState(pid=42, mode=Osr2Mode.OFF, trouble=Osr2Trouble.NOT_FOUND, connected=True),
+                        BrokerState(pid=42, mode=Osr2Mode.CONTROLLED, trouble=None, connected=True)]
