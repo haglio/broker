@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication
 from shared_ui.gui_thread_collection import the_application
 
 from osr2_broker import tray as tray_module
+from tests.free_port import free_udp_port
 from tests.scratch import scratch_dir
 
 
@@ -131,7 +132,7 @@ def _write_config(tmp_path: Path, overrides: dict | None = None) -> Path:
         "udp_port": 50555,
         "idle_minutes": 15.0,
         "mfp_config_path": str(mfp_dir / "MultiFunPlayer.config.json"),
-        "tcode_udp_port": 50557,
+        "tcode_udp_port": free_udp_port(),
     }
 
     if overrides:
