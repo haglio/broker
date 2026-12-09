@@ -4,7 +4,6 @@ import logging
 import threading
 import time
 from dataclasses import fields
-from pathlib import Path
 
 from osr2_broker.session import (
     BrokerSerialSession,
@@ -45,8 +44,8 @@ def make_session(**given) -> BrokerSerialSession:
     return BrokerSerialSession(
         link=part(SerialLink, serial_factory=_no_port, virtual_port="COM15", baud=115200,
                   is_retryable_error=lambda _exc: False),
-        controls=part(SessionControls, broker_cmd_file=Path("broker.cmd"),
-                      consume_command=lambda _path: [], stop_event=threading.Event(),
+        controls=part(SessionControls,
+                      take_commands=list, stop_event=threading.Event(),
                       broker_paused=threading.Event(), connected_event=threading.Event()),
         watches=part(DeviceWatches, device_on=lambda: True, rx_activity=StampSpy(),
                      tx_activity=StampSpy(), power_on=FakePowerOnSayingNoUnlessToldSoNoStrayTestParksTheDevice()),

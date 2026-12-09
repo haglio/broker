@@ -11,7 +11,7 @@ import time
 import serial
 from app_support import osr2_device
 from app_support.cli import preparse_config_path
-from app_support.file_channel import consume_command_file, publish_whole
+from app_support.file_channel import CommandInbox, publish_whole
 from app_support.logging_utils import configure_logging, install_exception_logging
 from app_support.osr2_slot import Osr2Slot
 from app_support.ports import AUDIO_COMPANION, OSR2_SLOT
@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     _point_mfp_at(virtual_port, config, logger)
 
     state_file = config.broker_mode_file
-    broker_cmd_file = config.broker_cmd_file
+    commands = CommandInbox(config.broker_cmd_file)
     heartbeat_file = config.broker_heartbeat_file
     stop_event = threading.Event()
     broker_paused = threading.Event()
@@ -108,8 +108,7 @@ def main(argv: list[str] | None = None) -> int:
             is_retryable_error=is_retryable_serial_error,
         ),
         controls=SessionControls(
-            broker_cmd_file=broker_cmd_file,
-            consume_command=consume_command_file,
+            take_commands=commands.take,
             stop_event=stop_event,
             broker_paused=broker_paused,
             connected_event=connected,
@@ -170,6 +169,7 @@ def main(argv: list[str] | None = None) -> int:
         slot.close()
         heartbeat_thread.join(timeout=1.0)
         state_thread.join(timeout=1.0)
+        commands.close()
         udp_sock.close()
 
     return 0

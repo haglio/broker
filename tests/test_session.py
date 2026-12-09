@@ -118,7 +118,7 @@ def test_a_retract_and_a_park_each_reach_the_osr2_on_the_tick_that_reads_them():
     clock = [10.0]
     asked = [["RETRACT"], [], [], ["RESUME"], ["PARK"], [], []]
     session, _auto_mode, _logger = _build_session(
-        monotonic=lambda: clock[0], consume_command=lambda _path: asked.pop(0))
+        monotonic=lambda: clock[0], take_commands=lambda: asked.pop(0))
     lock = threading.Lock()
     sock = object()
 
@@ -236,12 +236,12 @@ def test_end_auto_mode_once_switched_off_ignores_an_inactive_auto_mode():
 def test_auto_mode_switched_on_while_a_tick_is_under_way_is_not_ended_before_the_stamp_of_what_the_device_said_is_written():
     auto_mode_box = []
 
-    def the_device_speaks_mid_tick(_path):
+    def the_device_speaks_mid_tick():
         auto_mode_box[0].active = True
         return []
 
     session, auto_mode, logger = _build_session(
-        device_on=lambda: False, consume_command=the_device_speaks_mid_tick)
+        device_on=lambda: False, take_commands=the_device_speaks_mid_tick)
     auto_mode_box.append(auto_mode)
 
     session.tick(object(), real_port=MagicMock(), serial_write_lock=threading.Lock())
