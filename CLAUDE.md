@@ -55,7 +55,7 @@ it wears the broker's process name, so no tool an agent may use can stop it
 
 ## Relationship to fun_time
 
-No Python import dependency. Communication is file-based IPC (heartbeat, activity timestamps, command files) + process management via PowerShell. The fun_time orchestrator detects and starts the broker as a sibling project.
+No Python import dependency. Communication is file-based IPC (the Broker's state, activity timestamps, command files) + process management via PowerShell. The fun_time orchestrator detects and starts the broker as a sibling project.
 
 Because it cannot import this package, it reads `broker_contract.json` beside the launcher for the names its process management needs: the label the processes wear, this package's directory, the two module paths, the tray launcher. `osr2_broker/contract.py` derives them from the package and writes that file (`python -m osr2_broker.contract`); `tests/test_contract.py` fails on a copy that no longer matches, which is what a rename here used to break silently over there.
 
