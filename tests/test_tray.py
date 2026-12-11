@@ -9,7 +9,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from app_support.file_channel import publish_stamp
+from app_support.osr2_device import Osr2Mode, Osr2Trouble
 from app_support.osr2_turn_off_reminder import remind_to_turn_off, what_closed
+from app_support.testing import a_broker_says
 from app_support.win32 import mutex_name
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QIcon, QImage
@@ -23,7 +25,7 @@ from osr2_broker import tray as tray_module
 from osr2_broker.config import PROJECT_DIR, load_config
 from osr2_broker.process_names import BROKER_ROLE, NAMER
 from osr2_broker.single_instance import MUTEX_BROKER
-from osr2_broker.tray import BrokerSupervisor, BrokerTray, BrokerTrayApp, TrayHooks, _guarded_tick
+from osr2_broker.tray import BrokerSupervisor, BrokerTray, BrokerTrayApp, TrayHooks
 from tests.heard import what_is_said_on
 
 
@@ -251,21 +253,21 @@ def tray(qapp):
     return BrokerTray()
 
 
-def test_watchdog_revives_a_dead_broker(tray, cfg_path):
+def test_news_the_tray_hears_starts_a_broker_that_is_not_running(tray, cfg_path):
     supervisor = FakeSupervisor(running=False)
     app = BrokerTrayApp(load_config(cfg_path), supervisor, tray)
 
-    app.tick()
+    app.heard()
 
     assert supervisor.starts == 1
 
 
-def test_watchdog_leaves_a_paused_broker_dead(tray, cfg_path):
+def test_news_the_tray_hears_leaves_a_paused_broker_stopped(tray, cfg_path):
     supervisor = FakeSupervisor(running=True)
     app = BrokerTrayApp(load_config(cfg_path), supervisor, tray)
 
     app.pause()
-    app.tick()
+    app.heard()
 
     assert supervisor.stops == 1
     assert supervisor.starts == 0
@@ -277,7 +279,7 @@ def test_starting_by_hand_clears_the_pause(tray, cfg_path):
 
     app.pause()
     app.start_or_restart()
-    app.tick()
+    app.heard()
 
     assert supervisor.starts == 1
 
@@ -292,7 +294,7 @@ def test_restart_from_the_menu_replaces_a_live_broker(tray, cfg_path):
     assert supervisor.starts == 0
 
 
-def test_a_failed_beat_does_not_stop_the_watchdog_the_tray_is_the_brokers_only_supervisor(tray, cfg_path):
+def test_a_step_that_fails_is_logged_and_the_tray_goes_on_hearing_it_is_the_brokers_only_supervisor(tray, cfg_path):
     class ExplodingSupervisor(FakeSupervisor):
         def is_running(self):
             raise OSError("WMI hiccup")
@@ -300,9 +302,9 @@ def test_a_failed_beat_does_not_stop_the_watchdog_the_tray_is_the_brokers_only_s
     app = BrokerTrayApp(load_config(cfg_path), ExplodingSupervisor(), tray)
 
     with pytest.raises(OSError, match="WMI hiccup"):
-        app.tick()
+        app.heard()
 
-    _guarded_tick(app, logging.getLogger("test-watchdog"))
+    tray_module._guarded(app.heard, logging.getLogger("test-watchdog"))
 
 
 def test_opening_the_log_creates_it_first_so_the_editor_has_something(tray, cfg_path):
@@ -361,7 +363,7 @@ def test_making_way_for_an_update_stops_the_broker_first_nothing_of_this_checkou
     assert quit_calls == [True]
 
 
-def test_a_stop_another_app_asks_for_ends_the_broker_and_the_tray_on_the_next_beat(tray, cfg_path):
+def test_a_stop_another_app_asks_for_ends_the_broker_and_the_tray_once_the_tray_hears_it(tray, cfg_path):
     config = load_config(cfg_path)
     supervisor = FakeSupervisor(running=True)
     stood_down, quit_calls = [], []
@@ -369,7 +371,7 @@ def test_a_stop_another_app_asks_for_ends_the_broker_and_the_tray_on_the_next_be
                         quit_app=lambda: quit_calls.append(True)))
     publish_stamp(config.stop_request_file)
 
-    app.tick()
+    app.heard()
 
     assert (supervisor.stops, supervisor.starts) == (1, 0)
     assert stood_down == []
@@ -385,7 +387,7 @@ def test_a_stop_asked_for_before_the_tray_started_is_dropped_rather_than_answere
     quit_calls = []
     app = BrokerTrayApp(config, supervisor, tray, TrayHooks(quit_app=lambda: quit_calls.append(True)))
 
-    app.tick()
+    app.heard()
 
     assert supervisor.starts == 1
     assert quit_calls == []
@@ -402,10 +404,10 @@ def _a_tray_that_reminds(tray, config):
 def test_an_app_that_closes_while_the_osr2_is_on_has_the_tray_remind_him_to_turn_it_off_naming_that_app(tray, cfg_path):
     config = load_config(cfg_path)
     app, reminded = _a_tray_that_reminds(tray, config)
-    publish_stamp(config.osr2_serial_rx_file)
+    a_broker_says(config.state_dir, Osr2Mode.CONTROLLED)
     remind_to_turn_off(config.state_dir, closed="Fun Time")
 
-    app.tick()
+    app.heard()
 
     assert reminded == ["Fun Time"]
     assert what_closed(config.state_dir) is None
@@ -416,7 +418,7 @@ def test_an_app_that_closes_while_the_osr2_is_off_brings_no_reminder(tray, cfg_p
     app, reminded = _a_tray_that_reminds(tray, config)
     remind_to_turn_off(config.state_dir, closed="Origenerator")
 
-    app.tick()
+    app.heard()
 
     assert reminded == []
     assert what_closed(config.state_dir) is None
@@ -424,18 +426,18 @@ def test_an_app_that_closes_while_the_osr2_is_off_brings_no_reminder(tray, cfg_p
 
 def test_a_reminder_asked_for_before_the_tray_started_is_dropped_rather_than_shown_late(tray, cfg_path):
     config = load_config(cfg_path)
-    publish_stamp(config.osr2_serial_rx_file)
+    a_broker_says(config.state_dir, Osr2Mode.CONTROLLED)
     remind_to_turn_off(config.state_dir, closed="Fun Time")
     app, reminded = _a_tray_that_reminds(tray, config)
 
-    app.tick()
+    app.heard()
 
     assert reminded == []
 
 
 def test_the_tray_shows_the_turn_off_reminder_in_a_process_of_its_own_off_its_own_thread_and_logs_how_it_ended(tray, cfg_path, caplog):
     config = load_config(cfg_path)
-    publish_stamp(config.osr2_serial_rx_file)
+    a_broker_says(config.state_dir, Osr2Mode.CONTROLLED)
     app = BrokerTrayApp(config, FakeSupervisor(running=True), tray)
     remind_to_turn_off(config.state_dir, closed="Fun Time")
     ended = MagicMock(returncode=0)
@@ -445,7 +447,7 @@ def test_the_tray_shows_the_turn_off_reminder_in_a_process_of_its_own_off_its_ow
         patch.object(tray_module.idle_warning, "show_until_closed", return_value=ended) as shown,
         caplog.at_level(logging.INFO, logger="osr2_broker.tray"),
     ):
-        app.tick()
+        app.heard()
 
     shown.assert_called_once_with(config, closed="Fun Time")
     assert "Turn-off reminder ended: exit code 0x0" in caplog.messages
@@ -542,7 +544,7 @@ def an_update_waiting(monkeypatch):
     monkeypatch.setattr(tray_module.production_update, "UP_BEFORE_AN_UPDATE_S", 0.0)
 
     class _Brokers:
-        def __init__(self, _config, _logger):
+        def __init__(self, _config, _logger, **_hooks):
             pass
 
         def launch(self, _argv):
@@ -572,7 +574,7 @@ def test_the_production_tray_starts_again_for_an_update_waiting_on_its_checkout(
 
 def test_the_production_tray_takes_no_update_while_the_osr2_is_on(qapp, cfg_path, an_update_waiting):
     config = load_config(cfg_path)
-    publish_stamp(config.osr2_serial_rx_file)
+    a_broker_says(config.state_dir, Osr2Mode.CONTROLLED)
     _tray, tray_app, _ = tray_module.start_the_tray(
         config, logging.getLogger("test.tray"), preview_claim=None,
         shown_as=None, quit_app=lambda: an_update_waiting.append("quit"))
@@ -612,50 +614,37 @@ def test_hovering_the_production_tray_names_the_app_broker(qapp, cfg_path):
     assert tray.toolTip() == "Broker: running (controlling OSR2)"
 
 
-def _ticked(tray, cfg_path, *, mode_written: str | None, osr2_spoke: bool):
+def _hearing(tray, cfg_path, mode, *, trouble=None):
     config = load_config(cfg_path)
-    if mode_written is not None:
-        config.broker_mode_file.write_text(mode_written, encoding="utf-8")
-    if osr2_spoke:
-        publish_stamp(config.osr2_serial_rx_file)
-    BrokerTrayApp(config, FakeSupervisor(running=True), tray).tick()
+    a_broker_says(config.state_dir, mode, trouble=trouble)
+    BrokerTrayApp(config, FakeSupervisor(running=True), tray).heard()
     return tray
 
 
 def test_hovering_says_the_broker_is_controlling_an_osr2_that_is_on(tray, cfg_path):
-    ticked = _ticked(tray, cfg_path, mode_written="0", osr2_spoke=True)
+    heard = _hearing(tray, cfg_path, Osr2Mode.CONTROLLED)
 
-    assert ticked.toolTip() == "Broker: running (controlling OSR2)"
-
-
-def test_a_broker_that_has_written_no_mode_yet_is_controlling_the_osr2(tray, cfg_path):
-    ticked = _ticked(tray, cfg_path, mode_written=None, osr2_spoke=True)
-
-    assert ticked.toolTip() == "Broker: running (controlling OSR2)"
+    assert heard.toolTip() == "Broker: running (controlling OSR2)"
 
 
-@pytest.mark.parametrize("mode_written", ["0", "1"])
-def test_hovering_says_the_osr2_is_off_while_it_has_not_spoken(tray, cfg_path, mode_written):
-    ticked = _ticked(tray, cfg_path, mode_written=mode_written, osr2_spoke=False)
+def test_hovering_says_the_osr2_is_off_when_the_broker_says_so(tray, cfg_path):
+    heard = _hearing(tray, cfg_path, Osr2Mode.OFF)
 
-    assert ticked.toolTip() == "Broker: running (OSR2 off)"
-
-
-@pytest.mark.parametrize(("stamp", "said"), [("osr2_not_found_file", "OSR2 unplugged"),
-                                              ("osr2_not_answering_file", "OSR2 no answer")])
-def test_hovering_names_why_the_osr2_cannot_be_heard(tray, cfg_path, stamp, said):
-    publish_stamp(getattr(load_config(cfg_path), stamp))
-
-    ticked = _ticked(tray, cfg_path, mode_written="0", osr2_spoke=False)
-
-    assert ticked.toolTip() == f"Broker: running ({said})"
+    assert heard.toolTip() == "Broker: running (OSR2 off)"
 
 
-@pytest.mark.parametrize("mode_written", ["1", "﻿1\r\n"])
-def test_the_menu_says_when_the_osr2_runs_its_own_auto_mode(tray, cfg_path, mode_written):
-    ticked = _ticked(tray, cfg_path, mode_written=mode_written, osr2_spoke=True)
+@pytest.mark.parametrize(("trouble", "said"), [(Osr2Trouble.NOT_FOUND, "OSR2 unplugged"),
+                                               (Osr2Trouble.NOT_ANSWERING, "OSR2 no answer")])
+def test_hovering_names_why_the_osr2_cannot_be_heard(tray, cfg_path, trouble, said):
+    heard = _hearing(tray, cfg_path, Osr2Mode.OFF, trouble=trouble)
 
-    assert ticked.status_action.text() == "Broker status: running (but OSR2 in auto mode)"
+    assert heard.toolTip() == f"Broker: running ({said})"
+
+
+def test_the_menu_says_when_the_osr2_runs_its_own_auto_mode(tray, cfg_path):
+    heard = _hearing(tray, cfg_path, Osr2Mode.AUTO)
+
+    assert heard.status_action.text() == "Broker status: running (but OSR2 in auto mode)"
 
 
 def test_running_broker_offers_a_restart_and_a_live_pause(qapp):
@@ -795,3 +784,33 @@ def test_a_tray_started_over_a_broker_it_did_not_launch_can_still_stop_it_a_rest
     brokers.terminate()
 
     assert ended == [True]
+
+
+@pytest.mark.parametrize("written", ["a stop asked for", "a reminder asked for", "the Broker's word"])
+def test_the_tray_hears_each_file_another_app_writes_for_it_the_moment_it_is_written(
+        cfg_path, written):
+    config = load_config(cfg_path)
+    heard = threading.Event()
+    listening = tray_module.hear_what_the_tray_follows(config, heard.set)
+    try:
+        heard.clear()
+        {"a stop asked for": lambda: publish_stamp(config.stop_request_file),
+         "a reminder asked for": lambda: remind_to_turn_off(config.state_dir, closed="Fun Time"),
+         "the Broker's word": lambda: a_broker_says(config.state_dir, Osr2Mode.CONTROLLED)}[written]()
+
+        heard.wait()
+    finally:
+        listening.close()
+
+
+def test_the_tray_hears_a_broker_it_launched_end_so_it_can_start_another_at_once(cfg_path):
+    ended_broker = MagicMock(pid=4321)
+    ended_broker.wait.return_value = 1
+    heard = threading.Event()
+    brokers = tray_module.LaunchedBrokers(
+        load_config(cfg_path), logging.getLogger("test.tray"),
+        popen=lambda *_a, **_k: ended_broker, ended=heard.set)
+
+    brokers.launch(["broker"])
+
+    heard.wait()

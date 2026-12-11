@@ -9,14 +9,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from app_support import live_session, production_update
+from app_support import broker_state, live_session, production_update
+from app_support.bell import ListeningBell
+from app_support.broker_state import NO_BROKER, BrokerState, BrokerStateFile
 from app_support.cli import preparse_config_path
 from app_support.logging_utils import configure_logging, install_exception_logging
-from app_support.osr2_device import Osr2Mode, Osr2Trouble, mode, switched_on, trouble
+from app_support.osr2_device import Osr2Mode, Osr2Trouble
 from app_support.osr2_turn_off_reminder import what_closed
+from app_support.state_files import OSR2_TURN_OFF_REMINDER
 from app_support.threading_utils import start_daemon_thread
 from app_support.win32 import is_mutex_held, mutex_name, try_acquire_mutex
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from shared_ui.chrome import menu_rules
@@ -49,11 +52,14 @@ _WHY_THE_OSR2_IS_UNHEARD = {
 }
 
 
-def what_the_osr2_is_doing(config) -> str:
-    unheard = trouble(config.state_dir)
-    if unheard is not None:
-        return _WHY_THE_OSR2_IS_UNHEARD[unheard]
-    return _WHAT_THE_OSR2_IS_DOING[mode(config.state_dir)]
+def what_the_osr2_is_doing(state: BrokerState) -> str:
+    if state.trouble is not None:
+        return _WHY_THE_OSR2_IS_UNHEARD[state.trouble]
+    return _WHAT_THE_OSR2_IS_DOING[state.mode]
+
+
+def _the_brokers_word(config) -> BrokerState:
+    return broker_state.read(config.broker_state_file) or NO_BROKER
 
 
 def open_in_editor(path: Path) -> None:
@@ -158,6 +164,7 @@ class TrayHooks:
     hand_back: Callable[[], None] | None = None
     quit_app: Callable[[], None] = QApplication.quit
     remind_to_turn_off: Callable[[str], None] | None = None
+    broker: Callable[[], BrokerState] | None = None
 
 
 class BrokerTrayApp:
@@ -174,6 +181,7 @@ class BrokerTrayApp:
         self._quit_app = hooks.quit_app
         self._remind_to_turn_off = hooks.remind_to_turn_off or (
             lambda closed: _remind_in_a_process_of_its_own(config, closed))
+        self._broker = hooks.broker or (lambda: _the_brokers_word(config))
         self._paused = False
         _taken(config.stop_request_file)
         what_closed(config.state_dir)
@@ -182,25 +190,27 @@ class BrokerTrayApp:
         tray.pause_action.triggered.connect(self.pause)
         tray.log_action.triggered.connect(self.open_log)
 
-    def tick(self) -> None:
+    def heard(self) -> None:
         if _taken(self._config.stop_request_file):
             self._stop_as_asked()
             return
         closed = what_closed(self._config.state_dir)
-        if closed and switched_on(self._config.state_dir):
+        if closed and self._broker().mode is not Osr2Mode.OFF:
             self._remind_to_turn_off(closed)
         if not self._paused:
             self._supervisor.start()
+        self.refresh()
+
+    def tick(self) -> None:
         if self._peer is not None:
             self._peer.tick()
-        self.refresh()
         if self._updates is not None and not self._paused:
             self._updates.tick()
 
     def refresh(self) -> None:
         self._tray.set_status(
             running=self._supervisor.is_running(),
-            osr2=what_the_osr2_is_doing(self._config),
+            osr2=what_the_osr2_is_doing(self._broker()),
         )
 
     def start_or_restart(self) -> None:
@@ -243,6 +253,22 @@ class BrokerTrayApp:
         self._quit_app()
 
 
+class _WhatTheTrayFollows:
+    def __init__(self, config, heard: Callable[[], None]) -> None:
+        self._bells = [ListeningBell(config.stop_request_file, on_ring=heard),
+                       ListeningBell(Path(config.state_dir) / OSR2_TURN_OFF_REMINDER, on_ring=heard)]
+        self.broker = BrokerStateFile(config.broker_state_file, on_news=heard)
+
+    def close(self) -> None:
+        for bell in self._bells:
+            bell.close()
+        self.broker.close()
+
+
+def hear_what_the_tray_follows(config, heard: Callable[[], None]) -> _WhatTheTrayFollows:
+    return _WhatTheTrayFollows(config, heard)
+
+
 def _remind_in_a_process_of_its_own(config, closed: str) -> None:
     logger = logging.getLogger("osr2_broker.tray")
     logger.info("%s closed with the OSR2 on: reminding him to turn it off", closed)
@@ -264,8 +290,9 @@ def _taken(request: Path) -> bool:
 
 
 class LaunchedBrokers:
-    def __init__(self, config, logger, *, popen=None, end_them=None):
+    def __init__(self, config, logger, *, popen=None, end_them=None, ended: Callable[[], None] = lambda: None):
         self._config = config
+        self._ended = ended
         self._logger = logger
         self._popen = popen or subprocess.Popen
         self._end_them = end_them or (lambda: end_the_processes_running("osr2_broker.app"))
@@ -304,13 +331,22 @@ class LaunchedBrokers:
         else:
             self._logger.log(how_it_ended.level(code),
                              "Broker (pid %d) ended: %s", broker.pid, how_it_ended.said(code))
+        self._ended()
+
+
+class _News(QObject):
+    heard = Signal()
+
+
+def _guarded(step: Callable[[], None], logger) -> None:
+    try:
+        step()
+    except Exception:
+        logger.exception("Tray step failed")
 
 
 def _guarded_tick(tray_app: BrokerTrayApp, logger) -> None:
-    try:
-        tray_app.tick()
-    except Exception:
-        logger.exception("Watchdog tick failed")
+    _guarded(tray_app.tick, logger)
 
 
 def _name_this_process() -> None:
@@ -318,12 +354,13 @@ def _name_this_process() -> None:
 
 
 def start_the_tray(config, logger, *, preview_claim: int | None, shown_as: Preview | None,
-                   quit_app, session_is_live: Callable[[], bool] = live_session.is_live):
+                   quit_app, session_is_live: Callable[[], bool] = live_session.is_live,
+                   heard: Callable[[], None] = lambda: None):
     hands_back = preview_claim is not None
     tray = BrokerTray(window_title(APP_NAME, shown_as))
     tray.setIcon(app_icon(ICON_PATH, shown_as))
 
-    brokers = LaunchedBrokers(config, logger)
+    brokers = LaunchedBrokers(config, logger, ended=heard)
     supervisor = BrokerSupervisor(
         config,
         launch=brokers.launch,
@@ -331,7 +368,7 @@ def start_the_tray(config, logger, *, preview_claim: int | None, shown_as: Previ
     )
 
     updates = None if hands_back else production_update.UpdateWatch(
-        PROJECT_DIR, a_good_moment=lambda: mode(config.state_dir) is Osr2Mode.OFF and not session_is_live(),
+        PROJECT_DIR, a_good_moment=lambda: broker_state.mode(config.state_dir) is Osr2Mode.OFF and not session_is_live(),
         start_again=lambda: tray_app.make_way_for_an_update(
             start_the_next_tray=lambda: production_update.start_again_after(
                 os.getpid(), PROJECT_DIR / "launch_broker_tray.vbs")),
@@ -392,9 +429,12 @@ def main(argv: list[str] | None = None) -> int:
     except LoadingCanceled:
         return 0
 
+    news = _News()
     tray, tray_app, _hand_back_timer = start_the_tray(
         config, logger, preview_claim=_mutex_handle if preview else None, shown_as=marked,
-        quit_app=app.quit)
+        quit_app=app.quit, heard=news.heard.emit)
+    news.heard.connect(lambda: _guarded(tray_app.heard, logger))
+    listening = hear_what_the_tray_follows(config, news.heard.emit)
 
     timer = QTimer()
     timer.setInterval(WATCHDOG_INTERVAL_MS)
@@ -404,10 +444,12 @@ def main(argv: list[str] | None = None) -> int:
     logger.info("Tray started (pid %d)", os.getpid())
     tray.show()
     loading.done()
+    tray_app.heard()
     tray_app.tick()
     try:
         return app.exec()
     finally:
+        listening.close()
         logger.info("Tray exiting (pid %d)", os.getpid())
 
 
