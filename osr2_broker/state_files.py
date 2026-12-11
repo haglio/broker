@@ -57,7 +57,6 @@ def state_loop(
     while not stop_event.is_set():
         mode, trouble = reading()
         now = BrokerState(pid=pid, mode=mode, trouble=trouble, connected=connected.is_set())
-        if now != last:
-            publish(path, now)
+        if now != last and publish(path, now):
             last = now
         sleep(0.5)

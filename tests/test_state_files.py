@@ -160,8 +160,29 @@ class TestStateLoop:
             connected.set()
 
         state_loop(tmp_path / "broker_state.json", stop, connected=connected, pid=42, reading=reading,
-                   sleep=next_pass, publish=lambda path, state: said.append(state))
+                   sleep=next_pass, publish=lambda path, state: said.append(state) or True)
 
         assert said == [BrokerState(pid=42, mode=Osr2Mode.OFF, trouble=Osr2Trouble.NOT_FOUND, connected=False),
                         BrokerState(pid=42, mode=Osr2Mode.OFF, trouble=Osr2Trouble.NOT_FOUND, connected=True),
                         BrokerState(pid=42, mode=Osr2Mode.CONTROLLED, trouble=None, connected=True)]
+
+    def test_a_state_that_did_not_land_is_said_again_until_it_does_or_the_apps_would_go_on_believing_the_one_before(
+            self, tmp_path: Path):
+        said = []
+        stop, connected = threading.Event(), threading.Event()
+        landings = iter([False, True])
+
+        def publish(path, state) -> bool:
+            said.append(state)
+            return next(landings)
+
+        passes = iter(range(4))
+
+        def sleep(_seconds):
+            if next(passes) == 3:
+                stop.set()
+
+        state_loop(tmp_path / "broker_state.json", stop, connected=connected, pid=42,
+                   reading=lambda: (Osr2Mode.OFF, None), sleep=sleep, publish=publish)
+
+        assert said == [BrokerState(pid=42, mode=Osr2Mode.OFF, trouble=None, connected=False)] * 2
