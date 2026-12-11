@@ -39,6 +39,7 @@ class SessionControls:
     stop_event: threading.Event
     broker_paused: threading.Event
     connected_event: threading.Event
+    opened: Callable[[], None]
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,6 @@ class Senders:
 
 
 class BrokerSerialSession:
-    FAILURE_SUMMARY_EVERY = 60
     THREAD_JOIN_SECONDS = 1.0
 
     def __init__(
@@ -87,6 +87,7 @@ class BrokerSerialSession:
         self.stop_event = controls.stop_event
         self.broker_paused = controls.broker_paused
         self.connected_event = controls.connected_event
+        self._opened = controls.opened
         self.device_on = watches.device_on
         self.logger = logger = runtime.logger
         self.start_thread = runtime.start_thread
@@ -105,9 +106,7 @@ class BrokerSerialSession:
         self._udp_dropped = dropped_udp_log(logger=logger, monotonic=monotonic)
         self._holds = HoldScheduler(monotonic=monotonic, logger=logger)
         self._tcode_window = TCodeWriteWindow(monotonic=monotonic)
-        self._failure: tuple[str, str] | None = None
         self.ended_by: BaseException | None = None
-        self._failure_count = 0
         self._tcode_listener = UdpTCodeListener(
             port=senders.tcode_udp_port,
             stop_event=controls.stop_event,
@@ -138,7 +137,7 @@ class BrokerSerialSession:
                 self.serial_factory(osr2_port, self.baud, timeout=0.02) as real,
             ):
                 virt.write_timeout = 0.1
-                self._report_recovery()
+                self._opened()
                 self.connected_event.set()
                 write = self.tcode_writer(real, serial_write_lock, session_stop, retry_state)
                 self._slot.write_through(lambda sender, line: write(tcode_from(sender), line))
@@ -183,36 +182,12 @@ class BrokerSerialSession:
                     if thread_tcode is not None:
                         thread_tcode.join(timeout=self.THREAD_JOIN_SECONDS)
         except Exception as exc:
-            self._report_failure(exc)
-            retry_state.value = self.is_retryable_error(exc)
+            self._end_the_session(exc, "Failed to open or run serial session", session_stop, retry_state)
         finally:
             self.connected_event.clear()
 
         self.ended_by = retry_state.error
         return peer_disconnected or retry_state.value
-
-    def _report_failure(self, exc: BaseException) -> None:
-        kind = (type(exc).__name__, str(exc))
-        if kind != self._failure:
-            self._failure = kind
-            self._failure_count = 1
-            self.logger.exception("Failed to open or run serial session")
-            return
-        self._failure_count += 1
-        if self._failure_count % self.FAILURE_SUMMARY_EVERY == 0:
-            self.logger.warning(
-                "Still failing to open or run the serial session (%d attempts): %s",
-                self._failure_count, exc,
-            )
-
-    def _report_recovery(self) -> None:
-        if self._failure is None:
-            return
-        self.logger.info(
-            "Serial session opened after %d failed attempt(s)", self._failure_count
-        )
-        self._failure = None
-        self._failure_count = 0
 
     def _note_the_device_spoke(self) -> None:
         self._rx_activity.mark()

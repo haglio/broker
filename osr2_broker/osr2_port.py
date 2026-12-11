@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from app_support.file_channel import publish_stamp
@@ -18,21 +19,21 @@ def osr2_adapters() -> list[str]:
     return [port.device for port in iter_serial_ports() if (port.vid, port.pid) == OSR2_ADAPTER]
 
 
-def still_plugged_in(port: str) -> bool:
-    return port in osr2_adapters()
-
-
 def wait_for_the_osr2(
     stop_event: threading.Event,
     logger: logging.Logger,
     *,
     not_found: Path,
+    unplugged: Callable[[str], None],
     last_port: str | None = None,
     poll_seconds: float = PLUGGED_IN_POLL_SECONDS,
 ) -> str | None:
-    said = None
+    said, plugged_into = None, last_port
     while not stop_event.is_set():
         adapters = osr2_adapters()
+        if plugged_into is not None and plugged_into not in adapters:
+            unplugged(plugged_into)
+            plugged_into = None
         if (osr2_port := _the_osr2_among(adapters, last_port)) is not None:
             if osr2_port != last_port:
                 logger.info("The OSR2 is plugged in on %s", osr2_port)
