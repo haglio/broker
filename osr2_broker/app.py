@@ -38,7 +38,7 @@ from .session import (
 )
 from .session_failures import SessionFailures
 from .single_instance import MUTEX_BROKER
-from .state_files import heartbeat_loop, state_loop, write_mode
+from .state_files import state_loop, write_mode
 from .win32 import ShutdownGuard
 
 SERIAL_RETRY_DELAY_SECONDS = 1.0
@@ -88,7 +88,6 @@ def main(argv: list[str] | None = None) -> int:
 
     state_file = config.broker_mode_file
     commands = CommandInbox(config.broker_cmd_file)
-    heartbeat_file = config.broker_heartbeat_file
     stop_event = threading.Event()
     broker_paused = threading.Event()
     connected = threading.Event()
@@ -135,12 +134,6 @@ def main(argv: list[str] | None = None) -> int:
     write_mode(state_file, "0", logger)
 
     udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    heartbeat_thread = start_daemon_thread(
-        target=heartbeat_loop,
-        args=(heartbeat_file, stop_event, logger),
-        kwargs={"connected": connected},
-        name="broker-heartbeat",
-    )
     state_thread = start_daemon_thread(
         target=state_loop,
         args=(config.broker_state_file, stop_event),
@@ -172,7 +165,6 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         stop_event.set()
         slot.close()
-        heartbeat_thread.join(timeout=1.0)
         state_thread.join(timeout=1.0)
         commands.close()
         udp_sock.close()

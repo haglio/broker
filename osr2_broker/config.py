@@ -37,10 +37,6 @@ class BrokerConfig:
         return self.state_dir / state_files.BROKER_CMD
 
     @property
-    def broker_heartbeat_file(self) -> Path:
-        return self.state_dir / state_files.BROKER_HEARTBEAT
-
-    @property
     def broker_state_file(self) -> Path:
         return self.state_dir / state_files.BROKER_STATE
 
