@@ -375,6 +375,32 @@ class TestMainExplainsASessionTheOsr2Ended:
         assert "The OSR2 was unplugged from COM4" in caplog.messages
         assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
 
+    def test_an_osr2_whose_port_refuses_to_open_for_a_moment_before_windows_takes_it_off_its_list_is_news_too(
+        self, broker_app_module, cfg_path, caplog,
+    ):
+        caplog.set_level(logging.INFO, logger="test.broker")
+        gone = iter([["COM4"], ["COM4"], []])
+        refusals = iter([broker_app_module.serial.SerialException("Write timeout"),
+                         broker_app_module.serial.SerialException("could not open port 'COM4'")])
+        open_ports: list[str] = []
+        opens = make_fake_serial(open_ports)
+
+        def refused_twice(port, baud, timeout=0.02):
+            if port == "COM4" and (refusal := next(refusals, None)) is not None:
+                raise refusal
+            return opens(port, baud, timeout)
+
+        def until_it_is_open_again(_seconds):
+            if "COM4" in open_ports:
+                raise KeyboardInterrupt
+
+        with _main_running(broker_app_module, fake_serial=refused_twice, sleep=until_it_is_open_again,
+                           osr2_adapters=lambda: next(gone, ["COM4"])):
+            broker_app_module.main(["--config", str(cfg_path)])
+
+        assert "The OSR2 was unplugged from COM4" in caplog.messages
+        assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
+
     def test_a_session_that_fails_while_the_osr2_stays_plugged_in_is_a_warning_naming_the_error(
         self, broker_app_module, cfg_path, caplog,
     ):
@@ -384,7 +410,8 @@ class TestMainExplainsASessionTheOsr2Ended:
 
         warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
         assert [r.getMessage() for r in warnings] == [
-            "The serial session on COM4 failed while the OSR2 stayed plugged in; opening it again"
+            "The serial session on COM4 failed while the OSR2 stayed plugged in, "
+            "and opened again after 1 failed attempt(s)"
         ]
         assert warnings[0].exc_info is not None
 
