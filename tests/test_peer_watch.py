@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from app_support.testing import stood_down, stood_down_asking
@@ -90,7 +90,7 @@ class TestTheTrayWatchesEvolverWhichHasNoSupervisorOfItsOwnAndEvolverWatchesBack
     def test_an_evolver_that_is_up_is_left_alone(self, cfg_path):
         with patch.object(peer_watch, "evolver_is_up", return_value=True), \
              patch.object(peer_watch, "launch_evolver") as launch:
-            self._watch(cfg_path).tick()
+            self._watch(cfg_path).start_it_if_it_is_gone()
 
         launch.assert_not_called()
 
@@ -101,7 +101,7 @@ class TestTheTrayWatchesEvolverWhichHasNoSupervisorOfItsOwnAndEvolverWatchesBack
                  stood_down(False), \
                  patch.object(peer_watch, "subprocess") as processes, \
                  patch.object(peer_watch, "launch_evolver"):
-                self._watch(cfg_path).tick()
+                self._watch(cfg_path).start_it_if_it_is_gone()
 
             assert processes.mock_calls == []
 
@@ -109,7 +109,7 @@ class TestTheTrayWatchesEvolverWhichHasNoSupervisorOfItsOwnAndEvolverWatchesBack
         with patch.object(peer_watch, "evolver_is_up", return_value=False), \
              stood_down(False), \
              patch.object(peer_watch, "launch_evolver") as launch:
-            self._watch(cfg_path).tick()
+            self._watch(cfg_path).start_it_if_it_is_gone()
 
         launch.assert_called_once()
 
@@ -117,7 +117,7 @@ class TestTheTrayWatchesEvolverWhichHasNoSupervisorOfItsOwnAndEvolverWatchesBack
         with patch.object(peer_watch, "evolver_is_up", return_value=False), \
              stood_down(False), \
              patch.object(peer_watch, "launch_evolver") as launch:
-            self._watch(cfg_path).tick()
+            self._watch(cfg_path).start_it_if_it_is_gone()
 
         assert launch.call_args[0][0] == load_config(cfg_path).evolver_launcher
 
@@ -125,7 +125,7 @@ class TestTheTrayWatchesEvolverWhichHasNoSupervisorOfItsOwnAndEvolverWatchesBack
         with patch.object(peer_watch, "evolver_is_up", return_value=False), \
              stood_down(True), \
              patch.object(peer_watch, "launch_evolver") as launch:
-            self._watch(cfg_path).tick()
+            self._watch(cfg_path).start_it_if_it_is_gone()
 
         launch.assert_not_called()
 
@@ -135,7 +135,7 @@ class TestTheTrayWatchesEvolverWhichHasNoSupervisorOfItsOwnAndEvolverWatchesBack
         with patch.object(peer_watch, "evolver_is_up", return_value=False), \
              stood_down_asking(side_effect=lambda key, **kw: asked.append(key) or False), \
              patch.object(peer_watch, "launch_evolver"):
-            self._watch(cfg_path).tick()
+            self._watch(cfg_path).start_it_if_it_is_gone()
 
         assert asked == ["evolver"]
 
@@ -167,25 +167,29 @@ class TestTheTrayKeepsTheWatch:
         return BrokerTrayApp(
             load_config(cfg_path), FakeSupervisor(running=running), tray, TrayHooks(**hooks))
 
-    def test_every_watchdog_beat_reaches_the_watch_which_throttles_itself_to_its_own_interval(self, tray, cfg_path):
+    def test_the_watch_is_kept_until_the_tray_ends(self, tray, cfg_path):
         peer = MagicMock()
+        app = self._app(cfg_path, tray, peer=peer)
 
-        self._app(cfg_path, tray, peer=peer).tick()
+        app.watch_the_peer()
+        app.stop_watching_the_peer()
 
-        peer.tick.assert_called_once()
+        assert peer.mock_calls == [call.start(), call.close()]
 
     def test_pausing_the_broker_does_not_stop_watching_evolver_the_pause_is_about_the_osr2_not_the_app_next_door(self, tray, cfg_path):
         peer = MagicMock()
         app = self._app(cfg_path, tray, peer=peer)
 
+        app.watch_the_peer()
         app.pause()
-        peer.tick.reset_mock()
-        app.tick()
 
-        peer.tick.assert_called_once()
+        assert peer.mock_calls == [call.start()]
 
-    def test_a_tray_with_no_peer_still_beats(self, tray, cfg_path):
-        self._app(cfg_path, tray).tick()
+    def test_a_tray_with_no_peer_watches_none(self, tray, cfg_path):
+        app = self._app(cfg_path, tray)
+
+        app.watch_the_peer()
+        app.stop_watching_the_peer()
 
     def test_quitting_stands_the_broker_down_every_other_death_of_the_tray_leaves_no_mark_and_evolver_undoes_it(self, tray, cfg_path):
         stood_down: list[str] = []

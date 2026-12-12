@@ -202,10 +202,16 @@ class BrokerTrayApp:
         self.refresh()
 
     def tick(self) -> None:
-        if self._peer is not None:
-            self._peer.tick()
         if self._updates is not None and not self._paused:
             self._updates.tick()
+
+    def watch_the_peer(self) -> None:
+        if self._peer is not None:
+            self._peer.start()
+
+    def stop_watching_the_peer(self) -> None:
+        if self._peer is not None:
+            self._peer.close()
 
     def refresh(self) -> None:
         self._tray.set_status(
@@ -446,10 +452,12 @@ def main(argv: list[str] | None = None) -> int:
     loading.done()
     tray_app.heard()
     tray_app.tick()
+    tray_app.watch_the_peer()
     try:
         return app.exec()
     finally:
         listening.close()
+        tray_app.stop_watching_the_peer()
         logger.info("Tray exiting (pid %d)", os.getpid())
 
 
