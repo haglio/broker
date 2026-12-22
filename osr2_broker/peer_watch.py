@@ -8,6 +8,8 @@ from app_support import peer_watch
 from app_support.subprocess_utils import hidden_subprocess_kwargs
 from app_support.win32 import is_mutex_held
 
+from .single_instance import held_by_a_running_copy
+
 BROKER_KEY = "broker"
 EVOLVER_KEY = "evolver"
 
@@ -16,7 +18,7 @@ EVOLVER_MUTEX = "EvolverTrayApp_SingleInstance"
 
 
 def evolver_is_up(*, is_held=is_mutex_held) -> bool:
-    return is_held(EVOLVER_MUTEX)
+    return held_by_a_running_copy(EVOLVER_MUTEX, is_held=is_held)
 
 
 def launch_evolver(
