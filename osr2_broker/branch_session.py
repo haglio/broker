@@ -1,33 +1,27 @@
 from __future__ import annotations
 
-import ctypes
 import os
 import subprocess
 import time
-from ctypes import wintypes
 
 from app_support.subprocess_utils import hidden_subprocess_kwargs, on_its_own_installs
-from app_support.win32 import try_acquire_mutex
+from app_support.win32 import release_mutex
 from PySide6.QtCore import QTimer
 
 from .process_names import end_the_processes_running
-from .single_instance import MUTEX_TRAY
+from .single_instance import MUTEX_TRAY, claim_the_one
 
 FLAG = "BROKER_BRANCH_SESSION"
 HAND_BACK_AFTER_MINUTES = 60
 PATIENCE_SECONDS = 10.0
 _RETRY_SECONDS = 0.2
 
-_close_handle = ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle
-_close_handle.argtypes = [ctypes.c_void_p]
-_close_handle.restype = wintypes.BOOL
-
 
 def take_the_flag() -> bool:
     return os.environ.pop(FLAG, None) == "1"
 
 
-def take_the_tray_over(*, claim=try_acquire_mutex, end_the_other_trays,
+def take_the_tray_over(*, claim=claim_the_one, end_the_other_trays,
                        sleep=time.sleep, clock=time.monotonic) -> int | None:
     deadline = clock() + PATIENCE_SECONDS
     while (handle := claim(MUTEX_TRAY)) is None:
@@ -43,7 +37,7 @@ def end_the_other_trays() -> None:
 
 
 def let_go_of(claim: int) -> None:
-    _close_handle(claim)
+    release_mutex(claim)
 
 
 def start_the_production_tray(config) -> None:

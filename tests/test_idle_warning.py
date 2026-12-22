@@ -59,7 +59,7 @@ def test_what_the_warnings_process_says_comes_back_as_text(cfg_path):
 
 def test_the_warning_is_titled_broker(cfg_path):
     with (
-        patch.object(idle_warning, "try_acquire_mutex", return_value=1),
+        patch.object(idle_warning, "claim_the_one", return_value=1),
         patch.object(idle_warning, "show_warning") as shown,
     ):
         idle_warning.main(["--config", str(cfg_path)])
@@ -72,7 +72,7 @@ def test_the_warning_asks_whether_he_forgot_to_turn_the_osr2_off(cfg_factory):
     config_path = cfg_factory({"idle_minutes": 20.0})
 
     with (
-        patch.object(idle_warning, "try_acquire_mutex", return_value=1),
+        patch.object(idle_warning, "claim_the_one", return_value=1),
         patch.object(idle_warning, "show_warning") as shown,
     ):
         assert idle_warning.main(["--config", str(config_path)]) == 0
@@ -100,7 +100,7 @@ def test_the_reminder_for_a_closed_app_is_shown_by_the_same_process_told_which_a
 
 def test_the_reminder_for_a_closed_app_tells_him_to_turn_the_osr2_off(cfg_path):
     with (
-        patch.object(idle_warning, "try_acquire_mutex", return_value=1),
+        patch.object(idle_warning, "claim_the_one", return_value=1),
         patch.object(idle_warning, "show_warning") as shown,
     ):
         assert idle_warning.main(["--config", str(cfg_path), "--closed", "Origenerator"]) == 0
@@ -118,7 +118,7 @@ def test_a_second_warning_does_not_cover_one_still_showing(cfg_path):
     asked = []
 
     with (
-        patch.object(idle_warning, "try_acquire_mutex", side_effect=asked.append),
+        patch.object(idle_warning, "claim_the_one", side_effect=asked.append),
         patch.object(idle_warning, "show_warning") as shown,
     ):
         assert idle_warning.main(["--config", str(cfg_path)]) == 0

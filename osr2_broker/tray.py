@@ -34,7 +34,7 @@ from shared_ui.preview_taskbar import preview_on_the_taskbar
 from . import branch_session, how_it_ended, idle_warning, peer_watch
 from .config import PROJECT_DIR, load_config
 from .process_names import APP_NAME, BROKER_ROLE, NAMER, TRAY_ROLE, end_the_processes_running
-from .single_instance import MUTEX_BROKER, MUTEX_TRAY, claim_the_one
+from .single_instance import MUTEX_BROKER, MUTEX_TRAY, claim_the_one, held_by_a_running_copy
 from .win32 import APP_USER_MODEL_ID, ICON_PATH, claim_taskbar_identity
 
 WATCHDOG_INTERVAL_MS = 5_000
@@ -86,7 +86,7 @@ class BrokerSupervisor:
         self._is_held = is_held
 
     def is_running(self) -> bool:
-        return self._is_held(self._mutex_name)
+        return held_by_a_running_copy(self._mutex_name, is_held=self._is_held)
 
     def _broker_argv(self) -> list[str]:
         return [
