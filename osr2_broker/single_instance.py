@@ -13,4 +13,4 @@ def claim_the_one(name: str) -> int | None:
 
 
 def held_by_a_running_copy(name: str, *, is_held=is_mutex_held) -> bool:
-    return is_held(name) and not OneCopy(name).the_holder_has_ended()
+    return OneCopy(name).held_by_a_running_copy(is_held=is_held)
