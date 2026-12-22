@@ -18,7 +18,7 @@ from app_support.osr2_device import Osr2Mode, Osr2Trouble
 from app_support.osr2_turn_off_reminder import what_closed
 from app_support.state_files import OSR2_TURN_OFF_REMINDER
 from app_support.threading_utils import start_daemon_thread
-from app_support.win32 import is_mutex_held, mutex_name, try_acquire_mutex
+from app_support.win32 import is_mutex_held, mutex_name
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
@@ -34,7 +34,7 @@ from shared_ui.preview_taskbar import preview_on_the_taskbar
 from . import branch_session, how_it_ended, idle_warning, peer_watch
 from .config import PROJECT_DIR, load_config
 from .process_names import APP_NAME, BROKER_ROLE, NAMER, TRAY_ROLE, end_the_processes_running
-from .single_instance import MUTEX_BROKER, MUTEX_TRAY
+from .single_instance import MUTEX_BROKER, MUTEX_TRAY, claim_the_one
 from .win32 import APP_USER_MODEL_ID, ICON_PATH, claim_taskbar_identity
 
 WATCHDOG_INTERVAL_MS = 5_000
@@ -417,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
         _mutex_handle = branch_session.take_the_tray_over(
             end_the_other_trays=branch_session.end_the_other_trays)
     else:
-        _mutex_handle = try_acquire_mutex(MUTEX_TRAY)
+        _mutex_handle = claim_the_one(MUTEX_TRAY)
     if _mutex_handle is None:
         logger.info("Another tray is already running; exiting")
         return 0

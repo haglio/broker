@@ -250,7 +250,7 @@ def _main_running(broker_app_module, *, fake_serial, sleep, mfp_config_error=Non
         patch.object(broker_app_module, "configure_logging",
                      return_value=logging.getLogger("test.broker")),
         patch.object(broker_app_module, "install_exception_logging"),
-        patch.object(broker_app_module, "try_acquire_mutex", return_value=42),
+        patch.object(broker_app_module, "claim_the_one", return_value=42),
         patch.object(broker_app_module, "put_this_process_at", return_value=subprocess.NORMAL_PRIORITY_CLASS),
         patch.object(broker_app_module, "resolve_virtual_port",
                      side_effect=lambda _config, port, _logger: port),
@@ -451,7 +451,7 @@ class TestBrokerSingleInstance:
         mock_socket_mod = MagicMock()
         with patch.object(broker_app_module, "configure_logging", return_value=logger), \
              patch.object(broker_app_module, "install_exception_logging"), \
-             patch.object(broker_app_module, "try_acquire_mutex", return_value=None), \
+             patch.object(broker_app_module, "claim_the_one", return_value=None), \
              patch.object(broker_app_module, "socket", mock_socket_mod), \
              caplog.at_level(logging.DEBUG, logger="test.broker"):
             result = broker_app_module.main(["--config", str(cfg_path)])
