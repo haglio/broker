@@ -16,7 +16,7 @@ from app_support.logging_utils import configure_logging, install_exception_loggi
 from app_support.osr2_slot import Osr2Slot
 from app_support.ports import AUDIO_COMPANION, OSR2_SLOT
 from app_support.threading_utils import start_daemon_thread
-from app_support.win32 import mutex_name, put_this_process_at, try_acquire_mutex
+from app_support.win32 import mutex_name, put_this_process_at
 
 from . import how_it_ended, idle_warning
 from .activity import ActivityStamp
@@ -37,7 +37,7 @@ from .session import (
     SessionRuntime,
 )
 from .session_failures import SessionFailures
-from .single_instance import MUTEX_BROKER
+from .single_instance import MUTEX_BROKER, claim_the_one
 from .state_files import state_loop, write_mode
 from .win32 import ShutdownGuard
 
@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     logger = configure_logging("osr2_broker", config.log_file("broker"))
     install_exception_logging(logger)
 
-    _mutex_handle = try_acquire_mutex(mutex_name(MUTEX_BROKER, config.config_path))
+    _mutex_handle = claim_the_one(mutex_name(MUTEX_BROKER, config.config_path))
     if _mutex_handle is None:
         logger.info("Another broker instance is already running; exiting")
         return 0

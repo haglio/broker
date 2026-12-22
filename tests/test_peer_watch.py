@@ -222,7 +222,7 @@ class TestStartingTheTray:
     def test_a_relaunch_over_a_live_tray_leaves_the_stand_down_alone_the_scheduled_task_relaunches_every_two_minutes(
             self, cfg_path, stand_down_marker_kept_off_the_real_one_that_governs_the_production_broker,
             the_trays_main_kept_from_the_excepthooks_the_log_file_and_a_copy_of_pythonw_into_the_live_venv):
-        with patch.object(tray_module, "try_acquire_mutex", return_value=None):
+        with patch.object(tray_module, "claim_the_one", return_value=None):
             assert tray_module.main(["--config", str(cfg_path)]) == 0
 
         _, cleared = stand_down_marker_kept_off_the_real_one_that_governs_the_production_broker

@@ -33,7 +33,7 @@ def _start_the_tray(qapp, cfg_path, *, canceled: bool = False) -> tuple[int, lis
         happened.append("tray built")
         return tray, MagicMock(), None
 
-    with patch.object(tray_module, "try_acquire_mutex", return_value=7), \
+    with patch.object(tray_module, "claim_the_one", return_value=7), \
          patch.object(tray_module, "claim_taskbar_identity"), \
          loading_at_the_click(_Loading(happened, canceled=canceled)), \
          patch.object(tray_module, "start_the_tray", side_effect=built), \

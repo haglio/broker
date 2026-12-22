@@ -483,7 +483,7 @@ def test_a_paused_broker_takes_no_update_the_next_tray_would_know_nothing_of_the
 def test_a_second_tray_stands_down(
         cfg_path,
         the_trays_main_kept_from_the_excepthooks_the_log_file_and_a_copy_of_pythonw_into_the_live_venv):
-    with patch.object(tray_module, "try_acquire_mutex", return_value=None) as acquire:
+    with patch.object(tray_module, "claim_the_one", return_value=None) as acquire:
         assert tray_module.main(["--config", str(cfg_path)]) == 0
 
     acquire.assert_called_once_with(tray_module.MUTEX_TRAY)
